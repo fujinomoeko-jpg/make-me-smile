@@ -81,6 +81,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 .fill { height: 100%; width: 0; transition: width 0.15s; }
 .fill-smile { background: var(--smile); }
 .fill-brow { background: var(--frown); }
+.fill-eye { background: #4a90d9; }
+.stat-wide { grid-column: 1 / -1; }
+.status-sleepy { background: color-mix(in srgb, #4a90d9 25%, transparent); }
 .mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; font-size: 0.85rem; color: var(--muted); }
 .slider input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }

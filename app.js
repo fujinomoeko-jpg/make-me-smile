@@ -11,6 +11,8 @@ const MODEL_URL =
 
 const DETECT_INTERVAL_MS = 200; // 1秒に5回判定
 const FROWN_ALERT_SEC = 15; // 眉間のシワがこの秒数続いたら知らせる
+const SLEEPY_AFTER_SEC = 2; // まばたきと区別するため、目が細い状態がこの秒数続いたら半目とみなす
+const SLEEPY_ALERT_SEC = 30; // 半目がこの秒数続いたら知らせる
 const SETTINGS_KEY = "mms-settings";
 const HISTORY_KEY = "mms-history";
 
@@ -23,6 +25,8 @@ const els = {
   startBtn: $("startBtn"), stopBtn: $("stopBtn"), pipBtn: $("pipBtn"), loadMsg: $("loadMsg"),
   smileVal: $("smileVal"), smileBar: $("smileBar"), smileMark: $("smileMark"),
   browVal: $("browVal"), browBar: $("browBar"), browMark: $("browMark"),
+  eyeVal: $("eyeVal"), eyeBar: $("eyeBar"), eyeMark: $("eyeMark"),
+  eyeTh: $("eyeTh"), eyeThOut: $("eyeThOut"), todaySleepy: $("todaySleepy"),
   smileTh: $("smileTh"), smileThOut: $("smileThOut"),
   browTh: $("browTh"), browThOut: $("browThOut"),
   calibBtn: $("calibBtn"), calibMsg: $("calibMsg"),
@@ -33,7 +37,7 @@ const els = {
 };
 
 // ---------- 設定 ----------
-const defaults = { smileTh: 0.35, browTh: 0.35, alertSec: 60, notifyOn: true, soundOn: true };
+const defaults = { smileTh: 0.35, browTh: 0.35, eyeTh: 0.5, alertSec: 60, notifyOn: true, soundOn: true };
 const settings = { ...defaults, ...loadJSON(SETTINGS_KEY, {}) };
 
 function loadJSON(key, fallback) {
@@ -48,6 +52,8 @@ function bindSettings() {
   const sync = () => {
     els.smileThOut.textContent = settings.smileTh.toFixed(2);
     els.browThOut.textContent = settings.browTh.toFixed(2);
+    els.eyeThOut.textContent = settings.eyeTh.toFixed(2);
+    els.eyeMark.style.left = `${settings.eyeTh * 100}%`;
     els.alertSecOut.textContent = settings.alertSec >= 60
       ? `${Math.floor(settings.alertSec / 60)}分${settings.alertSec % 60 ? (settings.alertSec % 60) + "秒" : ""}`
       : `${settings.alertSec}秒`;
@@ -56,10 +62,11 @@ function bindSettings() {
   };
   els.smileTh.value = settings.smileTh;
   els.browTh.value = settings.browTh;
+  els.eyeTh.value = settings.eyeTh;
   els.alertSec.value = settings.alertSec;
   els.notifyOn.checked = settings.notifyOn;
   els.soundOn.checked = settings.soundOn;
-  for (const key of ["smileTh", "browTh", "alertSec"]) {
+  for (const key of ["smileTh", "browTh", "eyeTh", "alertSec"]) {
     els[key].addEventListener("input", () => { settings[key] = Number(els[key].value); sync(); saveSettings(); });
   }
   for (const key of ["notifyOn", "soundOn"]) {
@@ -82,6 +89,7 @@ const todayKey = () => {
 function today() {
   const k = todayKey();
   history[k] ??= { faceMs: 0, smileMs: 0, frownMs: 0 };
+  history[k].sleepyMs ??= 0;
   return history[k];
 }
 const session = { faceMs: 0, smileMs: 0 };
@@ -97,6 +105,7 @@ function renderStats() {
   els.todayRate.textContent = pct(t.smileMs, t.faceMs);
   els.todaySmile.textContent = fmtDur(t.smileMs);
   els.todayFrown.textContent = fmtDur(t.frownMs);
+  els.todaySleepy.textContent = fmtDur(t.sleepyMs);
   if (mini) mini.rate.textContent = `今回の笑顔率 ${pct(session.smileMs, session.faceMs)}`;
 }
 function renderWeek() {
@@ -125,6 +134,7 @@ const STATES = {
   smile: { emoji: "😊", text: "いい笑顔！", bg: "#bfeed5" },
   neutral: { emoji: "🙂", text: "口角を少し上げてみよう", bg: "#fcefb4" },
   frown: { emoji: "😣", text: "眉間がこわばっています", bg: "#f8c9c6" },
+  sleepy: { emoji: "😪", text: "目が半分閉じています", bg: "#c9def5" },
 };
 let currentState = "idle";
 function setState(state) {
@@ -191,12 +201,14 @@ let landmarker = null;
 let stream = null;
 let ticker = null;
 let running = false;
-let ema = { smile: 0, brow: 0 };
+let ema = { smile: 0, brow: 0, eye: 1 };
 let lastTick = 0;
 let lastSmileAt = 0;
 let lastNeutralAlertAt = 0;
 let frownSince = 0;
 let lastFrownAlertAt = 0;
+let eyeLowSince = 0;
+let lastSleepyAlertAt = 0;
 let lastSaveAt = 0;
 let calib = null;
 
@@ -295,6 +307,7 @@ function readScores(result) {
   return {
     smile: (get("mouthSmileLeft") + get("mouthSmileRight")) / 2,
     brow: (get("browDownLeft") + get("browDownRight")) / 2,
+    eye: 1 - (get("eyeBlinkLeft") + get("eyeBlinkRight")) / 2, // 1 = 全開, 0 = 閉じている
   };
 }
 
@@ -313,30 +326,38 @@ function tick() {
 
   if (!scores) {
     setState("noface");
-    els.smileVal.textContent = els.browVal.textContent = "–";
+    els.smileVal.textContent = els.browVal.textContent = els.eyeVal.textContent = "–";
     lastSmileAt = now; // 席を外している間はリマインドしない
     frownSince = 0;
+    eyeLowSince = 0;
     return;
   }
 
   ema.smile = ema.smile * 0.5 + scores.smile * 0.5;
   ema.brow = ema.brow * 0.5 + scores.brow * 0.5;
+  ema.eye = ema.eye * 0.5 + scores.eye * 0.5;
   els.smileVal.textContent = ema.smile.toFixed(2);
   els.browVal.textContent = ema.brow.toFixed(2);
   els.smileBar.style.width = `${Math.min(ema.smile, 1) * 100}%`;
   els.browBar.style.width = `${Math.min(ema.brow, 1) * 100}%`;
+  els.eyeVal.textContent = ema.eye.toFixed(2);
+  els.eyeBar.style.width = `${Math.max(Math.min(ema.eye, 1), 0) * 100}%`;
 
   if (calib) collectCalibration(scores, now);
 
   const frowning = ema.brow >= settings.browTh;
   const smiling = ema.smile >= settings.smileTh && !frowning;
-  setState(smiling ? "smile" : frowning ? "frown" : "neutral");
+  // 笑うと目が細くなるので、笑顔のときは半目とみなさない
+  eyeLowSince = ema.eye < settings.eyeTh && !smiling ? (eyeLowSince || now) : 0;
+  const sleepy = eyeLowSince > 0 && now - eyeLowSince >= SLEEPY_AFTER_SEC * 1000;
+  setState(smiling ? "smile" : frowning ? "frown" : sleepy ? "sleepy" : "neutral");
 
   // 記録
   const t = today();
   t.faceMs += dt; session.faceMs += dt;
   if (smiling) { t.smileMs += dt; session.smileMs += dt; }
   if (frowning) t.frownMs += dt;
+  if (sleepy) t.sleepyMs += dt;
   if (now - lastSaveAt > 5000) {
     lastSaveAt = now;
     saveJSON(HISTORY_KEY, history);
@@ -355,6 +376,10 @@ function tick() {
   if (frownSince && now - frownSince >= FROWN_ALERT_SEC * 1000 && now - lastFrownAlertAt >= 60000) {
     lastFrownAlertAt = now;
     remind("😌 眉間をゆるめて", "眉間にシワが寄っています。肩の力を抜いて深呼吸しましょう");
+  }
+  if (sleepy && now - eyeLowSince >= SLEEPY_ALERT_SEC * 1000 && now - lastSleepyAlertAt >= 60000) {
+    lastSleepyAlertAt = now;
+    remind("👀 目がお疲れかも", "まぶたが下がっています。遠くを見たり、少し休憩しましょう");
   }
 }
 
@@ -390,6 +415,7 @@ function finishCalibration() {
   const neutralSmile = avg(n, "smile");
   const bigSmile = avg(s, "smile");
   const neutralBrow = avg(n, "brow");
+  const neutralEye = avg(n, "eye");
   if (bigSmile - neutralSmile < 0.1) {
     els.calibMsg.textContent = "真顔と笑顔の差が小さすぎました。もう少し大きく笑ってもう一度お試しください。";
     return;
@@ -397,11 +423,14 @@ function finishCalibration() {
   // 真顔と笑顔の中間より少し真顔寄りを「笑顔」の基準にする
   settings.smileTh = round2(neutralSmile + (bigSmile - neutralSmile) * 0.4);
   settings.browTh = round2(Math.min(Math.max(neutralBrow + 0.2, 0.2), 0.9));
+  // 普段の目の開きの6割を下回ったら半目
+  settings.eyeTh = round2(Math.min(Math.max(neutralEye * 0.6, 0.1), 0.9));
+  els.eyeTh.value = settings.eyeTh;
   els.smileTh.value = settings.smileTh;
   els.browTh.value = settings.browTh;
   syncSettingsUI();
   saveSettings();
-  els.calibMsg.textContent = `調整しました（笑顔の基準 ${settings.smileTh} / シワの基準 ${settings.browTh}）`;
+  els.calibMsg.textContent = `調整しました（笑顔 ${settings.smileTh} / シワ ${settings.browTh} / 半目 ${settings.eyeTh}）`;
 }
 const round2 = (x) => Math.round(x * 100) / 100;
 
