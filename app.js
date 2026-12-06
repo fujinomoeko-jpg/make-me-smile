@@ -23,13 +23,16 @@ const els = {
   video: $("video"), placeholder: $("placeholder"),
   status: $("status"), statusEmoji: $("statusEmoji"), statusText: $("statusText"),
   startBtn: $("startBtn"), stopBtn: $("stopBtn"), pipBtn: $("pipBtn"), loadMsg: $("loadMsg"),
-  smileVal: $("smileVal"), smileBar: $("smileBar"), smileMark: $("smileMark"),
-  browVal: $("browVal"), browBar: $("browBar"), browMark: $("browMark"),
+  smileVal: $("smileVal"), smileBar: $("smileBar"), smileMark: $("smileMark"), smileIdeal: $("smileIdeal"),
+  browVal: $("browVal"), browBar: $("browBar"), browMark: $("browMark"), browIdeal: $("browIdeal"),
+  mouthGain: $("mouthGain"), mouthGainOut: $("mouthGainOut"),
+  browGain: $("browGain"), browGainOut: $("browGainOut"),
+  smileLine: $("smileLine"), smileLineOut: $("smileLineOut"), smileLineLabel: $("smileLineLabel"),
+  browLine: $("browLine"), browLineOut: $("browLineOut"),
+  neutralBtn: $("neutralBtn"), idealBtn: $("idealBtn"), resetFaceBtn: $("resetFaceBtn"), faceInfo: $("faceInfo"),
   eyeVal: $("eyeVal"), eyeBar: $("eyeBar"), eyeMark: $("eyeMark"),
   eyeTh: $("eyeTh"), eyeThOut: $("eyeThOut"), todaySleepy: $("todaySleepy"),
-  smileTh: $("smileTh"), smileThOut: $("smileThOut"),
-  browTh: $("browTh"), browThOut: $("browThOut"),
-  calibBtn: $("calibBtn"), calibMsg: $("calibMsg"),
+  calibMsg: $("calibMsg"),
   alertSec: $("alertSec"), alertSecOut: $("alertSecOut"),
   notifyOn: $("notifyOn"), soundOn: $("soundOn"),
   sessionRate: $("sessionRate"), todayRate: $("todayRate"),
@@ -37,8 +40,40 @@ const els = {
 };
 
 // ---------- 設定 ----------
-const defaults = { smileTh: 0.35, browTh: 0.35, eyeTh: 0.5, alertSec: 60, notifyOn: true, soundOn: true };
+// 口角・眉間は「真顔 = 0」とした相対スコア（×100）で表示する。
+//   スコア = (いまの値 − 真顔の値) × 感度 × 100
+// 理想の表情を登録すると、そのスコアの smileLine% 以上で「笑顔」と判定する。
+const NO_IDEAL_SMILE_LINE = 40; // 理想が未登録のときの笑顔ライン（スコア）
+const defaults = {
+  mouthGain: 4, browGain: 4,
+  smileLine: 70, // 理想の何%で笑顔とみなすか
+  browLine: 40, // このスコア以上で眉間のシワとみなす
+  eyeTh: 0.5,
+  neutral: null, // { mouth, brow, eye } 真顔の生の値
+  ideal: null, // { mouth, brow, eye } 理想の表情の生の値
+  alertSec: 60, notifyOn: true, soundOn: true,
+};
 const settings = { ...defaults, ...loadJSON(SETTINGS_KEY, {}) };
+delete settings.smileTh; // 旧バージョンの設定
+delete settings.browTh;
+
+const base = () => settings.neutral ?? { mouth: 0, brow: 0 };
+const mouthScore = (raw) => (raw - base().mouth) * settings.mouthGain * 100;
+const browScore = (raw) => (raw - base().brow) * settings.browGain * 100;
+const idealMouthScore = () => (settings.ideal ? mouthScore(settings.ideal.mouth) : null);
+const idealBrowScore = () => (settings.ideal ? browScore(settings.ideal.brow) : null);
+function smileTarget() {
+  const ideal = idealMouthScore();
+  return ideal && ideal > 0 ? ideal * (settings.smileLine / 100) : NO_IDEAL_SMILE_LINE;
+}
+const signed = (x) => `${x > 0 ? "+" : x < 0 ? "−" : "±"}${Math.abs(Math.round(x))}`;
+const pos = (score) => `${50 + Math.max(-100, Math.min(100, score)) / 2}%`; // -100〜+100 をバー上の位置に
+function drawSignedBar(bar, score) {
+  const v = Math.max(-100, Math.min(100, score)) / 2;
+  bar.style.left = `${v >= 0 ? 50 : 50 + v}%`;
+  bar.style.width = `${Math.abs(v)}%`;
+  bar.classList.toggle("negative", v < 0);
+}
 
 function loadJSON(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -50,23 +85,37 @@ function saveSettings() { saveJSON(SETTINGS_KEY, settings); }
 
 function bindSettings() {
   const sync = () => {
-    els.smileThOut.textContent = settings.smileTh.toFixed(2);
-    els.browThOut.textContent = settings.browTh.toFixed(2);
+    els.mouthGainOut.textContent = `×${settings.mouthGain}`;
+    els.browGainOut.textContent = `×${settings.browGain}`;
+    els.browLineOut.textContent = signed(settings.browLine);
+    const hasIdeal = idealMouthScore() > 0;
+    els.smileLineOut.textContent = hasIdeal
+      ? `理想の${settings.smileLine}%（${signed(smileTarget())}）`
+      : `${signed(NO_IDEAL_SMILE_LINE)}（理想未登録）`;
+    els.smileLine.disabled = !hasIdeal;
+    els.smileMark.style.left = pos(smileTarget());
+    els.browMark.style.left = pos(settings.browLine);
+    els.smileIdeal.hidden = els.browIdeal.hidden = !settings.ideal;
+    if (settings.ideal) {
+      els.smileIdeal.style.left = pos(idealMouthScore());
+      els.browIdeal.style.left = pos(idealBrowScore());
+    }
+    els.faceInfo.textContent = [
+      settings.neutral ? "真顔：登録済み" : "真顔：未登録（0 の位置は目安です）",
+      settings.ideal ? `理想：登録済み（口角 ${signed(idealMouthScore())} / 眉間 ${signed(idealBrowScore())}）` : "理想：未登録",
+    ].join("　");
     els.eyeThOut.textContent = settings.eyeTh.toFixed(2);
     els.eyeMark.style.left = `${settings.eyeTh * 100}%`;
     els.alertSecOut.textContent = settings.alertSec >= 60
       ? `${Math.floor(settings.alertSec / 60)}分${settings.alertSec % 60 ? (settings.alertSec % 60) + "秒" : ""}`
       : `${settings.alertSec}秒`;
-    els.smileMark.style.left = `${settings.smileTh * 100}%`;
-    els.browMark.style.left = `${settings.browTh * 100}%`;
   };
-  els.smileTh.value = settings.smileTh;
-  els.browTh.value = settings.browTh;
+  for (const key of ["mouthGain", "browGain", "smileLine", "browLine"]) els[key].value = settings[key];
   els.eyeTh.value = settings.eyeTh;
   els.alertSec.value = settings.alertSec;
   els.notifyOn.checked = settings.notifyOn;
   els.soundOn.checked = settings.soundOn;
-  for (const key of ["smileTh", "browTh", "eyeTh", "alertSec"]) {
+  for (const key of ["mouthGain", "browGain", "smileLine", "browLine", "eyeTh", "alertSec"]) {
     els[key].addEventListener("input", () => { settings[key] = Number(els[key].value); sync(); saveSettings(); });
   }
   for (const key of ["notifyOn", "soundOn"]) {
@@ -201,7 +250,7 @@ let landmarker = null;
 let stream = null;
 let ticker = null;
 let running = false;
-let ema = { smile: 0, brow: 0, eye: 1 };
+let ema = null;
 let lastTick = 0;
 let lastSmileAt = 0;
 let lastNeutralAlertAt = 0;
@@ -270,7 +319,7 @@ async function start() {
     setState("noface");
     ticker = createTicker(DETECT_INTERVAL_MS, tick);
     els.stopBtn.disabled = false;
-    els.calibBtn.disabled = false;
+    els.neutralBtn.disabled = els.idealBtn.disabled = false;
     els.pipBtn.disabled = false;
   } catch (err) {
     console.error(err);
@@ -291,7 +340,7 @@ function stop() {
   els.placeholder.hidden = false;
   els.startBtn.disabled = false;
   els.stopBtn.disabled = true;
-  els.calibBtn.disabled = true;
+  els.neutralBtn.disabled = els.idealBtn.disabled = true;
   els.pipBtn.disabled = true;
   calib = null;
   closeMini();
@@ -305,7 +354,8 @@ function readScores(result) {
   if (!cats) return null;
   const get = (name) => cats.find((c) => c.categoryName === name)?.score ?? 0;
   return {
-    smile: (get("mouthSmileLeft") + get("mouthSmileRight")) / 2,
+    // 口角：上がり − 下がり（口角が下がるとマイナス）
+    mouth: (get("mouthSmileLeft") + get("mouthSmileRight") - get("mouthFrownLeft") - get("mouthFrownRight")) / 2,
     brow: (get("browDownLeft") + get("browDownRight")) / 2,
     eye: 1 - (get("eyeBlinkLeft") + get("eyeBlinkRight")) / 2, // 1 = 全開, 0 = 閉じている
   };
@@ -327,26 +377,30 @@ function tick() {
   if (!scores) {
     setState("noface");
     els.smileVal.textContent = els.browVal.textContent = els.eyeVal.textContent = "–";
+    ema = null;
     lastSmileAt = now; // 席を外している間はリマインドしない
     frownSince = 0;
     eyeLowSince = 0;
     return;
   }
 
-  ema.smile = ema.smile * 0.5 + scores.smile * 0.5;
-  ema.brow = ema.brow * 0.5 + scores.brow * 0.5;
-  ema.eye = ema.eye * 0.5 + scores.eye * 0.5;
-  els.smileVal.textContent = ema.smile.toFixed(2);
-  els.browVal.textContent = ema.brow.toFixed(2);
-  els.smileBar.style.width = `${Math.min(ema.smile, 1) * 100}%`;
-  els.browBar.style.width = `${Math.min(ema.brow, 1) * 100}%`;
+  ema = ema ? Object.fromEntries(Object.keys(scores).map((k) => [k, ema[k] * 0.5 + scores[k] * 0.5])) : { ...scores };
+  const mScore = mouthScore(ema.mouth);
+  const bScore = browScore(ema.brow);
+  const ideal = idealMouthScore();
+  els.smileVal.textContent = ideal > 0
+    ? `${signed(mScore)}（理想の${Math.round((mScore / ideal) * 100)}%）`
+    : signed(mScore);
+  els.browVal.textContent = signed(bScore);
+  drawSignedBar(els.smileBar, mScore);
+  drawSignedBar(els.browBar, bScore);
   els.eyeVal.textContent = ema.eye.toFixed(2);
   els.eyeBar.style.width = `${Math.max(Math.min(ema.eye, 1), 0) * 100}%`;
 
   if (calib) collectCalibration(scores, now);
 
-  const frowning = ema.brow >= settings.browTh;
-  const smiling = ema.smile >= settings.smileTh && !frowning;
+  const frowning = bScore >= settings.browLine;
+  const smiling = mScore >= smileTarget() && !frowning;
   // 笑うと目が細くなるので、笑顔のときは半目とみなさない
   eyeLowSince = ema.eye < settings.eyeTh && !smiling ? (eyeLowSince || now) : 0;
   const sleepy = eyeLowSince > 0 && now - eyeLowSince >= SLEEPY_AFTER_SEC * 1000;
@@ -383,54 +437,51 @@ function tick() {
   }
 }
 
-// ---------- 自動調整 ----------
-function startCalibration() {
-  calib = { phase: "neutral", startedAt: Date.now(), neutral: [], smile: [] };
-  els.calibBtn.disabled = true;
-  els.calibMsg.textContent = "① 力を抜いた真顔でカメラを見てください…";
+// ---------- 表情の登録（真顔 / 理想） ----------
+const CAPTURE_MS = 3000;
+function startCapture(kind) {
+  calib = { kind, startedAt: Date.now(), samples: [] };
+  els.neutralBtn.disabled = els.idealBtn.disabled = true;
+  els.calibMsg.textContent = kind === "neutral"
+    ? "力を抜いた真顔でカメラを見てください…（3秒）"
+    : "あなたの理想の表情をキープしてください…（3秒）";
 }
 function collectCalibration(scores, now) {
   const elapsed = now - calib.startedAt;
-  if (calib.phase === "neutral") {
-    if (elapsed > 500) calib.neutral.push(scores);
-    if (elapsed >= 2500) {
-      calib.phase = "smile";
-      calib.startedAt = now;
-      els.calibMsg.textContent = "② にっこり笑顔をキープしてください…";
-    }
-  } else {
-    if (elapsed > 800) calib.smile.push(scores);
-    if (elapsed >= 2500) finishCalibration();
-  }
+  if (elapsed > 700) calib.samples.push(scores);
+  if (elapsed >= CAPTURE_MS) finishCapture();
 }
-function finishCalibration() {
-  const avg = (arr, key) => arr.reduce((s, x) => s + x[key], 0) / Math.max(arr.length, 1);
-  const n = calib.neutral, s = calib.smile;
+function finishCapture() {
+  const { kind, samples } = calib;
   calib = null;
-  els.calibBtn.disabled = false;
-  if (n.length < 3 || s.length < 3) {
+  els.neutralBtn.disabled = els.idealBtn.disabled = false;
+  if (samples.length < 3) {
     els.calibMsg.textContent = "顔がうまく検出できませんでした。明るい場所でもう一度お試しください。";
     return;
   }
-  const neutralSmile = avg(n, "smile");
-  const bigSmile = avg(s, "smile");
-  const neutralBrow = avg(n, "brow");
-  const neutralEye = avg(n, "eye");
-  if (bigSmile - neutralSmile < 0.1) {
-    els.calibMsg.textContent = "真顔と笑顔の差が小さすぎました。もう少し大きく笑ってもう一度お試しください。";
-    return;
+  const avg = (key) => samples.reduce((s, x) => s + x[key], 0) / samples.length;
+  const face = { mouth: avg("mouth"), brow: avg("brow"), eye: avg("eye") };
+  if (kind === "neutral") {
+    settings.neutral = face;
+    // 普段の目の開きの6割を下回ったら半目
+    settings.eyeTh = round2(Math.min(Math.max(face.eye * 0.6, 0.1), 0.9));
+    els.eyeTh.value = settings.eyeTh;
+    els.calibMsg.textContent = "真顔を登録しました。いまの真顔が 0 になります。";
+  } else {
+    settings.ideal = face;
+    const score = idealMouthScore();
+    els.calibMsg.textContent = score > 5
+      ? `理想の表情を登録しました（口角 ${signed(score)}）。★が目標です。`
+      : "理想の表情を登録しましたが、口角が真顔とほとんど変わりません。もう少し口角を上げて登録し直すのがおすすめです。";
   }
-  // 真顔と笑顔の中間より少し真顔寄りを「笑顔」の基準にする
-  settings.smileTh = round2(neutralSmile + (bigSmile - neutralSmile) * 0.4);
-  settings.browTh = round2(Math.min(Math.max(neutralBrow + 0.2, 0.2), 0.9));
-  // 普段の目の開きの6割を下回ったら半目
-  settings.eyeTh = round2(Math.min(Math.max(neutralEye * 0.6, 0.1), 0.9));
-  els.eyeTh.value = settings.eyeTh;
-  els.smileTh.value = settings.smileTh;
-  els.browTh.value = settings.browTh;
   syncSettingsUI();
   saveSettings();
-  els.calibMsg.textContent = `調整しました（笑顔 ${settings.smileTh} / シワ ${settings.browTh} / 半目 ${settings.eyeTh}）`;
+}
+function resetFaces() {
+  settings.neutral = settings.ideal = null;
+  syncSettingsUI();
+  saveSettings();
+  els.calibMsg.textContent = "登録をリセットしました。";
 }
 const round2 = (x) => Math.round(x * 100) / 100;
 
@@ -475,7 +526,9 @@ function closeMini() {
 // ---------- イベント ----------
 els.startBtn.addEventListener("click", start);
 els.stopBtn.addEventListener("click", stop);
-els.calibBtn.addEventListener("click", startCalibration);
+els.neutralBtn.addEventListener("click", () => startCapture("neutral"));
+els.idealBtn.addEventListener("click", () => startCapture("ideal"));
+els.resetFaceBtn.addEventListener("click", resetFaces);
 els.pipBtn.addEventListener("click", () => openMini().catch((e) => (els.loadMsg.textContent = `ミニ表示を開けませんでした: ${e.message}`)));
 window.addEventListener("pagehide", () => saveJSON(HISTORY_KEY, history));
 document.addEventListener("visibilitychange", () => {

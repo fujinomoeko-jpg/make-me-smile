@@ -38,20 +38,41 @@
 
     <section class="card">
       <h2>いまの表情</h2>
+      <p class="hint scale-hint">真顔 = 0。左（マイナス）は真顔より下がっている／ゆるんでいる状態です。</p>
       <div class="meter">
         <div class="meter-label"><span>口角の上がり具合</span><span id="smileVal">–</span></div>
-        <div class="bar"><div id="smileBar" class="fill fill-smile"></div><div id="smileMark" class="mark"></div></div>
-        <label class="slider">笑顔とみなす基準
-          <input id="smileTh" type="range" min="0.05" max="0.9" step="0.01" />
-          <output id="smileThOut"></output>
+        <div class="bar bar-signed">
+          <div class="zero"></div>
+          <div id="smileBar" class="fill fill-smile"></div>
+          <div id="smileMark" class="mark" title="笑顔とみなすライン"></div>
+          <div id="smileIdeal" class="ideal" title="理想の表情" hidden>★</div>
+        </div>
+        <div class="scale"><span>-100</span><span>0</span><span>+100</span></div>
+        <label class="slider">感度（大きいほど少しの変化で大きく動く）
+          <input id="mouthGain" type="range" min="1" max="10" step="0.5" />
+          <output id="mouthGainOut"></output>
+        </label>
+        <label class="slider" id="smileLineLabel">笑顔とみなすライン
+          <input id="smileLine" type="range" min="10" max="100" step="5" />
+          <output id="smileLineOut"></output>
         </label>
       </div>
       <div class="meter">
         <div class="meter-label"><span>眉間のシワ</span><span id="browVal">–</span></div>
-        <div class="bar"><div id="browBar" class="fill fill-brow"></div><div id="browMark" class="mark"></div></div>
-        <label class="slider">シワとみなす基準
-          <input id="browTh" type="range" min="0.05" max="0.9" step="0.01" />
-          <output id="browThOut"></output>
+        <div class="bar bar-signed">
+          <div class="zero"></div>
+          <div id="browBar" class="fill fill-brow"></div>
+          <div id="browMark" class="mark" title="シワとみなすライン"></div>
+          <div id="browIdeal" class="ideal" title="理想の表情" hidden>★</div>
+        </div>
+        <div class="scale"><span>-100</span><span>0</span><span>+100</span></div>
+        <label class="slider">感度（大きいほど少しの変化で大きく動く）
+          <input id="browGain" type="range" min="1" max="10" step="0.5" />
+          <output id="browGainOut"></output>
+        </label>
+        <label class="slider">シワとみなすライン
+          <input id="browLine" type="range" min="10" max="100" step="5" />
+          <output id="browLineOut"></output>
         </label>
       </div>
       <div class="meter">
@@ -62,8 +83,18 @@
           <output id="eyeThOut"></output>
         </label>
       </div>
-      <button id="calibBtn" disabled>自動調整（真顔→笑顔を5秒で測定）</button>
+    </section>
+
+    <section class="card">
+      <h2>表情の登録</h2>
+      <p class="hint">① 真顔を登録すると、それが「0」になります。② 理想の表情を登録すると、そこを目標（★）にして笑顔を判定します。</p>
+      <div class="buttons">
+        <button id="neutralBtn" disabled>① 真顔を登録</button>
+        <button id="idealBtn" disabled>② 理想の表情を登録</button>
+        <button id="resetFaceBtn">登録をリセット</button>
+      </div>
       <p id="calibMsg" class="hint"></p>
+      <p id="faceInfo" class="hint"></p>
     </section>
 
     <section class="card">

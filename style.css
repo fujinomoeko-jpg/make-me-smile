@@ -85,6 +85,14 @@ button:disabled { opacity: 0.45; cursor: default; }
 .stat-wide { grid-column: 1 / -1; }
 .status-sleepy { background: color-mix(in srgb, #4a90d9 25%, transparent); }
 .mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); }
+.bar-signed { overflow: visible; }
+.bar-signed .fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; border-radius: 7px; transition: left 0.15s, width 0.15s; }
+.fill.negative { opacity: 0.55; }
+.zero { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
+.ideal { position: absolute; top: 50%; transform: translate(-50%, -50%); color: #ff9f1c; font-size: 16px; line-height: 1; text-shadow: 0 0 2px var(--card); pointer-events: none; }
+.scale { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); margin: -2px 0 6px; }
+.scale-hint { margin: -6px 0 12px; }
+#smileVal, #browVal { font-weight: 700; font-variant-numeric: tabular-nums; }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; font-size: 0.85rem; color: var(--muted); }
 .slider input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
 .slider output { grid-row: 1; grid-column: 2; color: var(--text); font-variant-numeric: tabular-nums; }
