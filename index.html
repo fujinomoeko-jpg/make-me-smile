@@ -99,12 +99,17 @@
 
     <section class="card">
       <h2>リマインド</h2>
-      <label class="slider">笑顔がない状態が続いたら知らせる
-        <input id="alertSec" type="range" min="10" max="600" step="10" />
+      <label class="slider">理想の笑顔になっていない時間がこれだけ続いたら知らせる
+        <input id="alertSec" type="range" min="30" max="1800" step="30" />
         <output id="alertSecOut"></output>
       </label>
+      <div class="share-row"><span>いま理想の笑顔でない時間</span><strong id="awayTimer">–</strong></div>
       <label class="check"><input id="notifyOn" type="checkbox" /> 通知を出す</label>
       <label class="check"><input id="soundOn" type="checkbox" /> 音を鳴らす</label>
+      <div class="buttons">
+        <button id="testNotifyBtn">通知をテスト</button>
+      </div>
+      <p id="notifyStatus" class="hint"></p>
     </section>
 
     <section class="card">
@@ -134,6 +139,7 @@
   </section>
   </main>
   <div id="shareBanner" class="share-banner" hidden></div>
+  <div id="remindBanner" class="share-banner remind-banner" hidden></div>
 
   <div id="mini-template" hidden>
     <div class="mini">

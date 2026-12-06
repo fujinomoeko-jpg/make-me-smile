@@ -151,3 +151,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   :root[data-theme="mint"] { --bg: #ecfaf5; --border: #cdeee2; }
   :root[data-theme="gold"] { --bg: #fffbea; --border: #f3e4a8; }
 }
+
+/* リマインドの画面内表示（画面上部） */
+.remind-banner { top: 16px; bottom: auto; font-size: 1.05rem; }
+.remind-body { font-weight: 400; font-size: 0.85rem; margin-top: 4px; }

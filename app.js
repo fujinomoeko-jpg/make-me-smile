@@ -33,7 +33,8 @@ const els = {
   eyeVal: $("eyeVal"), eyeBar: $("eyeBar"), eyeMark: $("eyeMark"),
   eyeTh: $("eyeTh"), eyeThOut: $("eyeThOut"), todaySleepy: $("todaySleepy"),
   calibMsg: $("calibMsg"),
-  alertSec: $("alertSec"), alertSecOut: $("alertSecOut"),
+  alertSec: $("alertSec"), alertSecOut: $("alertSecOut"), awayTimer: $("awayTimer"),
+  testNotifyBtn: $("testNotifyBtn"), notifyStatus: $("notifyStatus"), remindBanner: $("remindBanner"),
   notifyOn: $("notifyOn"), soundOn: $("soundOn"),
   sessionRate: $("sessionRate"), todayRate: $("todayRate"),
   todaySmile: $("todaySmile"), todayFrown: $("todayFrown"), week: $("week"),
@@ -51,9 +52,11 @@ const defaults = {
   eyeTh: 0.5,
   neutral: null, // { mouth, brow, eye } 真顔の生の値
   ideal: null, // { mouth, brow, eye } 理想の表情の生の値
-  alertSec: 60, notifyOn: true, soundOn: true,
+  alertSec: 300, // 理想の笑顔でない時間がこの秒数続いたら知らせる（5分）
+  notifyOn: true, soundOn: true,
 };
 const settings = { ...defaults, ...loadJSON(SETTINGS_KEY, {}) };
+if (settings.alertVersion !== 2) { settings.alertSec = 300; settings.alertVersion = 2; } // 旧版の1分設定を5分に
 delete settings.smileTh; // 旧バージョンの設定
 delete settings.browTh;
 
@@ -230,19 +233,59 @@ const swReady = "serviceWorker" in navigator
   ? navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).catch(() => null)
   : Promise.resolve(null);
 
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+// 画面の中にも大きく表示する（スマホでアプリを開いているときは、OSの通知が出ないことがあるため）
+function showRemindBanner(title, body) {
+  const el = els.remindBanner;
+  el.innerHTML = `<div>${title}</div><div class="remind-body">${body}</div>`;
+  el.hidden = false;
+  clearTimeout(showRemindBanner.timer);
+  showRemindBanner.timer = setTimeout(() => (el.hidden = true), 8000);
+}
+
 async function remind(title, body) {
   chime();
   navigator.vibrate?.([120, 80, 120]); // Android のみ振動
-  if (!settings.notifyOn || !("Notification" in window) || Notification.permission !== "granted") return;
+  showRemindBanner(title, body);
+  if (!settings.notifyOn || !("Notification" in window) || Notification.permission !== "granted") return false;
   const options = { body, tag: "make-me-smile", renotify: true, silent: true };
   try {
     const reg = await swReady;
-    if (reg) return await reg.showNotification(title, options);
+    if (reg) { await reg.showNotification(title, options); return true; }
   } catch { /* 下の方法にフォールバック */ }
   try {
     const n = new Notification(title, options);
     n.onclick = () => { window.focus(); n.close(); };
-  } catch { /* 通知非対応 */ }
+    return true;
+  } catch { return false; }
+}
+
+// 通知が使えるかどうかを、端末ごとに分かりやすく表示する
+function renderNotifyStatus() {
+  let msg;
+  if (!("Notification" in window)) {
+    msg = isIOS && !isStandalone
+      ? "📱 iPhone/iPad で通知を受け取るには、Safari の共有ボタン →「ホーム画面に追加」し、ホーム画面のアイコンから開いてください。いまは画面内の表示と音でお知らせします。"
+      : "このブラウザは通知に対応していません。画面内の表示と音でお知らせします。";
+  } else if (Notification.permission === "granted") {
+    msg = "✅ 通知は許可されています。";
+  } else if (Notification.permission === "denied") {
+    msg = "🚫 通知がブロックされています。ブラウザ（スマホは端末の設定）でこのサイトの通知を許可してください。";
+  } else {
+    msg = "「通知をテスト」を押して、通知を許可してください。";
+  }
+  els.notifyStatus.textContent = msg;
+}
+
+async function testNotify() {
+  audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+  audioCtx.resume?.();
+  await requestNotifyPermission();
+  renderNotifyStatus();
+  const sent = await remind("😊 Make Me Smile", "通知のテストです。理想の笑顔でない時間が続くと、このように知らせます");
+  if (!sent) renderNotifyStatus();
 }
 
 // ---------- 顔検出 ----------
@@ -254,6 +297,12 @@ let ema = null;
 let lastTick = 0;
 let lastSmileAt = 0;
 let lastNeutralAlertAt = 0;
+let noFaceSince = 0;
+const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+function renderAwayTimer(now) {
+  if (!running) { els.awayTimer.textContent = "–"; return; }
+  els.awayTimer.textContent = `${mmss(Math.max(0, now - lastSmileAt))} / ${mmss(settings.alertSec * 1000)}`;
+}
 let frownSince = 0;
 let lastFrownAlertAt = 0;
 let eyeLowSince = 0;
@@ -346,6 +395,7 @@ function stop() {
   closeMini();
   saveJSON(HISTORY_KEY, history);
   renderWeek();
+  renderAwayTimer(Date.now());
   setState("idle");
 }
 
@@ -378,12 +428,16 @@ function tick() {
     setState("noface");
     els.smileVal.textContent = els.browVal.textContent = els.eyeVal.textContent = "–";
     ema = null;
-    lastSmileAt = now; // 席を外している間はリマインドしない
+    // 顔が映っていない間はタイマーを止める（一瞬よそ見しても0に戻らない）。1分以上いなければリセット
+    noFaceSince ||= now;
+    lastSmileAt = now - noFaceSince > 60000 ? now : lastSmileAt + dt;
+    renderAwayTimer(now);
     frownSince = 0;
     eyeLowSince = 0;
     return;
   }
 
+  noFaceSince = 0;
   ema = ema ? Object.fromEntries(Object.keys(scores).map((k) => [k, ema[k] * 0.5 + scores[k] * 0.5])) : { ...scores };
   const mScore = mouthScore(ema.mouth);
   const bScore = browScore(ema.brow);
@@ -423,9 +477,15 @@ function tick() {
   frownSince = frowning ? (frownSince || now) : 0;
   if (calib) return;
   const alertMs = settings.alertSec * 1000;
+  renderAwayTimer(now);
   if (now - lastSmileAt >= alertMs && now - lastNeutralAlertAt >= alertMs) {
     lastNeutralAlertAt = now;
-    remind("😊 口角を上げてみよう", `${els.alertSecOut.textContent}ほど笑顔がありませんでした`);
+    remind(
+      "😊 理想の笑顔を思い出して",
+      settings.ideal
+        ? `${els.alertSecOut.textContent}以上、理想の笑顔になっていません。口角をきゅっと上げてみましょう`
+        : `${els.alertSecOut.textContent}以上、笑顔がありません。「理想の表情を登録」すると自分の理想を目標にできます`
+    );
   }
   if (frownSince && now - frownSince >= FROWN_ALERT_SEC * 1000 && now - lastFrownAlertAt >= 60000) {
     lastFrownAlertAt = now;
@@ -529,6 +589,9 @@ els.stopBtn.addEventListener("click", stop);
 els.neutralBtn.addEventListener("click", () => startCapture("neutral"));
 els.idealBtn.addEventListener("click", () => startCapture("ideal"));
 els.resetFaceBtn.addEventListener("click", resetFaces);
+els.testNotifyBtn.addEventListener("click", testNotify);
+els.notifyOn.addEventListener("change", () => setTimeout(renderNotifyStatus, 500));
+renderNotifyStatus();
 els.pipBtn.addEventListener("click", () => openMini().catch((e) => (els.loadMsg.textContent = `ミニ表示を開けませんでした: ${e.message}`)));
 window.addEventListener("pagehide", () => saveJSON(HISTORY_KEY, history));
 document.addEventListener("visibilitychange", () => {
