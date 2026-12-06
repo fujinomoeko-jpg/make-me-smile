@@ -13,7 +13,7 @@
 </head>
 <body>
   <header>
-    <h1>Make Me Smile</h1>
+    <h1>Make Me Smile <span id="headerBadge" class="header-badge"></span></h1>
     <p class="sub">口角アップ・眉間リラックスを見守ります（映像は端末内だけで処理され、どこにも送信されません）</p>
   </header>
 
@@ -120,7 +120,20 @@
       <div id="week" class="week"></div>
       <p class="hint">笑顔率 = 笑顔だった時間 ÷ 顔が映っていた時間</p>
     </section>
+  <section class="card share-card">
+    <h2>ハッピーシェア 🌸</h2>
+    <p class="hint">友達にシェアすると、あなたにも、リンクから始めた友達にも特典（テーマ・バッジ）が届きます。</p>
+    <div class="buttons">
+      <button id="shareBtn" class="primary">友達にシェアする</button>
+    </div>
+    <div class="share-row"><span>シェアした回数</span><strong id="shareCount">0回</strong></div>
+    <h3>バッジ</h3>
+    <div id="badges" class="badges"></div>
+    <h3>テーマ</h3>
+    <div id="themes" class="themes"></div>
+  </section>
   </main>
+  <div id="shareBanner" class="share-banner" hidden></div>
 
   <div id="mini-template" hidden>
     <div class="mini">
@@ -131,5 +144,6 @@
   </div>
 
   <script type="module" src="app.js"></script>
+  <script type="module" src="share.js"></script>
 </body>
 </html>
